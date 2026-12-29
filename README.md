@@ -6,7 +6,7 @@
 2. 按「新增資料夾」選要開放的資料夾，選完立刻生效。第一次啟動跳出權限詢問時按「是」，程式會自己設定防火牆。
 3. 要在外面看才需要做：
    - 電腦和手機都裝 [Tailscale](https://tailscale.com/download)、登入同一個帳號。
-   - 按視窗上的「分享電腦 IP」，在打開的網頁點這台電腦右邊的「⋯」→ Edit route settings → 勾選 IP → Save。
+   - 按視窗上的「分享電腦 IP」，在打開的網頁點這台電腦右邊的「⋯」→ Edit subnet routes → 勾選 IP → Save。
    - 到路由器把電腦的 IP 固定（DHCP 保留），IP 變了手機會連不到。
 4. 安裝手機 APP：手機連同一個 Wi-Fi，按「產生 QRCode」再掃。
    - iPhone：分享 → 加入主畫面（打開「以網頁 App 打開」）。
