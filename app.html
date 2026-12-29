@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>好看櫃</title>
+<style>
+body{margin:0;background:#232624;color:#eee;font:16px sans-serif}
+header{position:sticky;top:0;background:#232624;padding:12px;display:flex;gap:12px}
+a{color:inherit;text-decoration:none;word-break:break-all}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;padding:0 10px}
+#grid img,#grid i{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:#333;border-radius:6px}
+#files p{margin:0;padding:14px 12px;border-bottom:1px solid #444}
+#pages img{display:block;width:100%;min-height:200px}
+#player{position:sticky;top:48px;background:#000}
+#player>*{display:block;width:100%;max-height:60vh}
+</style>
+<header><a id="back" href="#">← 返回</a><b id="title"></b></header>
+<div id="player"></div>
+<div id="grid"></div>
+<div id="files"></div>
+<div id="pages"></div>
+<script>
+const $ = id => document.getElementById(id);
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+
+async function show() {
+  const path = decodeURIComponent(location.hash.slice(1));
+  for (const id of ['player', 'grid', 'files', 'pages']) $(id).textContent = '';
+  $('title').textContent = path.split('/').pop() || '好看櫃';
+  $('back').hidden = !path;
+  $('back').href = '#' + enc(path.split('/').slice(0, -1).join('/'));
+  let data;
+  try {
+    const res = await fetch('list?p=' + encodeURIComponent(path));
+    if (!res.ok) throw 0;
+    data = await res.json();
+  } catch { $('files').append(el('p', { textContent: '連不到電腦，或資料夾不存在' })); return; }
+  if (path !== decodeURIComponent(location.hash.slice(1))) return;
+  const full = n => path ? path + '/' + n : n;
+
+  for (const d of data.dirs) {
+    const a = el('a', { href: '#' + enc(full(d.n)) });
+    a.append(d.c ? el('img', { loading: 'lazy', src: 'f/' + enc(d.c) }) : el('i'), d.n);
+    $('grid').append(a);
+  }
+  const media = data.files.filter(f => f.t !== 'image');
+  const images = data.files.filter(f => f.t === 'image');
+  media.forEach((f, i) => $('files').append(el('p', { textContent: (f.t === 'audio' ? '♪ ' : '▶ ') + f.n, onclick: () => play(i) })));
+  // a few images next to videos are posters, not comic pages
+  if (!media.length || images.length >= 5)
+    for (const f of images) $('pages').append(el('img', { loading: 'lazy', src: 'f/' + enc(full(f.n)) }));
+
+  function play(i) {
+    const f = media[i];
+    const m = el(f.t, { controls: true, autoplay: true, src: 'f/' + enc(full(f.n)) });
+    m.setAttribute('playsinline', '');
+    m.onended = () => { if (i + 1 < media.length) play(i + 1); };
+    m.onerror = () => $('player').replaceChildren(el('p', { textContent: '手機不支援這個格式：' + f.n }));
+    $('player').replaceChildren(m);
+  }
+}
+onhashchange = () => { scrollTo(0, 0); show(); };
+show();
+</script>
+</html>
