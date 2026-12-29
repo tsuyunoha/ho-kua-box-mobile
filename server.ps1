@@ -7,7 +7,7 @@ $keyFile = Join-Path $PSScriptRoot 'key.txt'
 if (-not (Test-Path $keyFile)) { [guid]::NewGuid().ToString('N').Substring(0, 8) | Set-Content $keyFile }
 $key = (Get-Content $keyFile -TotalCount 1).Trim()
 
-Add-Type -TypeDefinition @'
+Add-Type -ReferencedAssemblies System, System.Drawing -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -23,11 +23,27 @@ public static class PhoneServer
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int StrCmpLogicalW(string a, string b);
     static string root, key, page;
+    public static string data; // desktop UserData, read only
+
+    // follow the folder currently open in the desktop app, so a hidden server needs no restart
+    static void Reload()
+    {
+        try
+        {
+            string json = File.ReadAllText(Path.Combine(data, "settings.json"), Encoding.UTF8);
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(json, "\"lastRoot\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+            if (!m.Success) return;
+            string folder = System.Text.RegularExpressions.Regex.Unescape(m.Groups[1].Value);
+            if (Directory.Exists(folder)) root = Path.GetFullPath(folder).TrimEnd('\\');
+        }
+        catch (Exception) { /* being saved right now: keep the old folder */ }
+    }
 
     public static void Run(string folder, string password, string html, int port)
     {
         root = Path.GetFullPath(folder).TrimEnd('\\'); key = password; page = html;
-        TcpListener listener = new TcpListener(IPAddress.Any, port);
+        TcpListener listener = new TcpListener(IPAddress.IPv6Any, port);
+        listener.Server.DualMode = true; // .local names often resolve to IPv6 first
         listener.Start();
         Console.WriteLine("Folder: " + root);
         Console.WriteLine("Open on your phone (same Wi-Fi):");
@@ -58,7 +74,10 @@ public static class PhoneServer
             using (NetworkStream net = client.GetStream())
             {
                 client.ReceiveTimeout = 30000;
+                client.NoDelay = true; // seeking: send the first bytes at once
                 StreamReader reader = new StreamReader(net, Encoding.ASCII);
+                while (true) // keep the connection for the next file
+                {
                 string first = reader.ReadLine(), line, range = null;
                 if (first == null) return;
                 while (!string.IsNullOrEmpty(line = reader.ReadLine()))
@@ -70,8 +89,24 @@ public static class PhoneServer
                 if (url == "") Send(net, "text/html; charset=utf-8", File.ReadAllBytes(page));
                 else if (url.StartsWith("list?p="))
                 {
+                    Reload();
                     string dir = Safe(url.Substring(7));
                     if (dir != null && Directory.Exists(dir)) Send(net, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(List(dir)));
+                    else Head(net, "404 Not Found", "text/plain", 0, "");
+                }
+                else if (url == "font/iansui.woff2" || url == "font/huninn.woff2" || url == "font/lxgw-wenkai-tc.woff2")
+                {
+                    string font = Path.Combine(data, "..\\app\\web\\fonts\\" + url.Substring(5));
+                    if (File.Exists(font)) SendFile(net, font, null);
+                    else Head(net, "404 Not Found", "text/plain", 0, "");
+                }
+                else if (url.StartsWith("c/"))
+                {
+                    string p = Safe(url.Substring(2));
+                    string c = p == null ? null : Directory.Exists(p) ? Cover(p, 2) : File.Exists(p) ? Thumb(p) : null;
+                    byte[] small = c == null ? null : Shrink(c);
+                    if (small != null) Send(net, "image/jpeg", small);
+                    else if (c != null) SendFile(net, c, null);
                     else Head(net, "404 Not Found", "text/plain", 0, "");
                 }
                 else if (url.StartsWith("f/"))
@@ -81,6 +116,7 @@ public static class PhoneServer
                     else Head(net, "404 Not Found", "text/plain", 0, "");
                 }
                 else Head(net, "404 Not Found", "text/plain", 0, "");
+                }
             }
         }
         catch (Exception) { /* players drop connections when seeking */ }
@@ -102,6 +138,8 @@ public static class PhoneServer
         {
             foreach (string f in Sorted(Directory.GetFiles(dir)))
                 if (Type(f) != null && Type(f).StartsWith("image/")) return f;
+            foreach (string f in Sorted(Directory.GetFiles(dir)))
+            { string t = Thumb(f); if (t != null) return t; }
             if (depth > 0)
                 foreach (string d in Sorted(Directory.GetDirectories(dir)))
                 { string c = Cover(d, depth - 1); if (c != null) return c; }
@@ -110,20 +148,61 @@ public static class PhoneServer
         return null;
     }
 
+    static Dictionary<string, byte[]> shrunk = new Dictionary<string, byte[]>();
+
+    // small covers, kept in memory only; null = send the original
+    static byte[] Shrink(string file)
+    {
+        byte[] result;
+        lock (shrunk) if (shrunk.TryGetValue(file, out result)) return result;
+        try
+        {
+            using (FileStream s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (System.Drawing.Image img = System.Drawing.Image.FromStream(s))
+            {
+                if (img.Width > 320)
+                    using (System.Drawing.Bitmap small = new System.Drawing.Bitmap(img, 320, img.Height * 320 / img.Width))
+                    using (MemoryStream m = new MemoryStream())
+                    { small.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg); result = m.ToArray(); }
+            }
+        }
+        catch (Exception) { }
+        lock (shrunk) shrunk[file] = result;
+        return result;
+    }
+
+    static string Hash(string text)
+    {
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text)), 0, 8).Replace("-", "").ToLowerInvariant();
+    }
+
+    // same naming as the desktop app: cover chosen by the user first, then the automatic one
+    static string Thumb(string file)
+    {
+        string type = Type(file);
+        if (type == null || !type.StartsWith("video/")) return null;
+        FileInfo info = new FileInfo(file);
+        string name = Hash(info.Length + "|" + info.LastWriteTimeUtc.Ticks) + ".jpg";
+        string custom = Path.Combine(data, "covers", name);
+        if (File.Exists(custom)) return custom;
+        string auto = Path.Combine(data, "cache", "thumbs", Hash(root.ToLowerInvariant()), name);
+        return File.Exists(auto) ? auto : null;
+    }
+
     static string List(string dir)
     {
         List<string> dirs = new List<string>(), files = new List<string>();
         foreach (string d in Sorted(Directory.GetDirectories(dir)))
         {
-            string c = Cover(d, 2);
-            dirs.Add("{\"n\":" + Js(Path.GetFileName(d)) + ",\"c\":" + (c == null ? "null" : Js(c.Substring(root.Length + 1).Replace('\\', '/'))) + "}");
+            dirs.Add(Js(Path.GetFileName(d))); // covers are looked up later, so the list shows at once
         }
         foreach (string f in Sorted(Directory.GetFiles(dir)))
         {
             string type = Type(f);
             if (type != null) files.Add("{\"n\":" + Js(Path.GetFileName(f)) + ",\"t\":\"" + type.Split('/')[0] + "\"}");
         }
-        return "{\"dirs\":[" + string.Join(",", dirs.ToArray()) + "],\"files\":[" + string.Join(",", files.ToArray()) + "]}";
+        return "{\"root\":" + Js(Path.GetFileName(root)) + ",\"dirs\":[" + string.Join(",", dirs.ToArray()) + "],\"files\":[" + string.Join(",", files.ToArray()) + "]}";
     }
 
     static string Js(string s) { return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
@@ -164,8 +243,9 @@ public static class PhoneServer
 
     static void Head(Stream net, string status, string type, long length, string extra)
     {
+        if (type.StartsWith("image/") || type.StartsWith("font/")) extra += "Cache-Control: max-age=86400\r\n";
         byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + length +
-            "\r\nAccept-Ranges: bytes\r\nConnection: close\r\n" + extra + "\r\n");
+            "\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n" + extra + "\r\n");
         net.Write(head, 0, head.Length);
     }
 
@@ -174,6 +254,7 @@ public static class PhoneServer
     {
         switch (Path.GetExtension(file).ToLowerInvariant())
         {
+            case ".woff2": return "font/woff2";
             case ".jpg": case ".jpeg": return "image/jpeg";
             case ".png": return "image/png";
             case ".webp": return "image/webp";
@@ -196,4 +277,5 @@ public static class PhoneServer
 }
 '@
 
+[PhoneServer]::data = Join-Path $PSScriptRoot '..\ho-kua-box\UserData'
 [PhoneServer]::Run($root, $key, (Join-Path $PSScriptRoot 'app.html'), 8765)
