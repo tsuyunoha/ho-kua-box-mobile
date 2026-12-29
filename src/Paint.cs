@@ -107,7 +107,7 @@ partial class App
 
     static readonly string[] Steps = {
         "1. 按「新增資料夾」選要給手機看的資料夾。第一次啟動跳出權限詢問時，按「是」。",
-        "2. 只在家裡看可以跳過。要在外面看：電腦和手機都裝 Tailscale、登入同一帳號，再按「分享電腦 IP」。\n在打開的網頁點這台電腦右邊的「⋯」→ Edit subnet routes → 勾選 IP → Save。",
+        "2. 只在家裡看可以跳過。要在外面看：電腦和手機都裝 Tailscale、登入同一帳號，再按「分享電腦 IP」。\n在打開的網頁點這台電腦右邊的「⋯」→ Edit subnet routes → 勾選 IP → Save。\n用途：在家和外出用同一個網址，在家直接走 Wi-Fi，外出才經過 Tailscale。",
         "3. 安裝手機 APP：手機連同一個 Wi-Fi，掃 QRCode。\niPhone：分享 → 加入主畫面（打開「以網頁 App 打開」）\nAndroid：右上角「⋮」→ 加到主畫面",
         "4. 手機要看的時候：電腦（別睡眠）和這個程式要開著。\n在家連 Wi-Fi 不用開 Tailscale，外出時手機再打開。" };
 
@@ -134,7 +134,7 @@ partial class App
         Hit(m, y, w, S(46), delegate { PickFolder(-1); });
         y += S(54);
 
-        Box(m, y, w, S(570), S(9), t[1], t[3]);
+        Box(m, y, w, S(598), S(9), t[1], t[3]);
         Say("使用說明", big, x, y + S(6), w - S(32), S(30), t[6]);
         using (Font text = new Font(Family(font), S(18), GraphicsUnit.Pixel))
             for (int i = 0, top = 38; i < Steps.Length; i++)

@@ -124,11 +124,11 @@ partial class App : Form
     {
         Rectangle area = (IsHandleCreated ? Screen.FromControl(this) : Screen.PrimaryScreen).WorkingArea;
         shrink = 1;
-        shrink = Math.Min(1f, area.Height / (K * 779)); // 739 + one folder row
-        int room = (int)((area.Height / K - 739) / 40);
+        shrink = Math.Min(1f, area.Height / (K * 807)); // 767 + one folder row
+        int room = (int)((area.Height / K - 767) / 40);
         rows = Math.Max(1, Math.Min(folders.Count, room)); // the rest is reached with the mouse wheel
         scroll = Math.Max(0, Math.Min(scroll, folders.Count - rows));
-        MinimumSize = new Size(S(580), S(779));
+        MinimumSize = new Size(S(580), S(807));
         if (WindowState == FormWindowState.Maximized) return;
         // wide enough that no line of the instructions wraps, as far as the screen allows
         float longest = 0;
@@ -139,7 +139,7 @@ partial class App : Form
             foreach (string step in Steps) longest = Math.Max(longest, screen.MeasureString(step, text).Width);
         }
         // Size, not ClientSize: the thick frame is all client area (see WndProc)
-        Size = new Size(Math.Min(area.Width, Math.Max(S(716), (int)longest + S(80))), S(739 + 40 * rows));
+        Size = new Size(Math.Min(area.Width, Math.Max(S(716), (int)longest + S(80))), S(767 + 40 * rows));
         if (Visible && Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
         if (Visible && Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
     }

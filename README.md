@@ -21,7 +21,18 @@ QRCode 旁邊會寫目前是哪種網址，手機圖示只記得安裝時的那�
 | 在家也要開 Tailscale（還沒分享 IP） | 要開 Tailscale | 要開 Tailscale |
 | 僅限同一 Wi-Fi（電腦沒開 Tailscale） | 不用開 Tailscale | 連不到 |
 
-iPhone 可以自動開關 Tailscale：Tailscale App → 右上角頭像 → VPN On Demand，行動網路選 Always，Wi-Fi 選 Except On 並加入家裡的 Wi-Fi。
+### 這些設定是做什麼用的
+
+| 設定 | 用途 |
+|---|---|
+| Tailscale | 在外面時，安全地連回家裡的電腦 |
+| 分享電腦 IP | 在家和外出用同一個網址；在家直接走 Wi-Fi，外出才經過 Tailscale |
+| Edit subnet routes 勾選 IP | 同意上面的分享，沒勾就不會生效。只分享這台電腦，不含家裡其他裝置 |
+| 路由器固定電腦的 IP | 避免 IP 改變，手機圖示連不到 |
+| Disable key expiry（可不設） | 登入不會過期，不用定期重新登入。裝置遺失時要到裝置頁移除 |
+| VPN On Demand（可不設） | iPhone 外出時自動打開 Tailscale。不設的話，外出要看時自己打開就好 |
+
+VPN On Demand 的設法：Tailscale App → 右上角頭像 → VPN On Demand，行動網路選 Always，Wi-Fi 選 Except On 並加入家裡的 Wi-Fi。
 
 ### 手機連不到時
 
