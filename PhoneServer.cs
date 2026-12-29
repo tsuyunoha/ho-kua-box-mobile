@@ -1,17 +1,9 @@
-# View-only LAN server for phones. ASCII only (PowerShell 5.1 reads BOM-less files as ANSI).
-$settings = Join-Path $PSScriptRoot '..\ho-kua-box\UserData\settings.json'
-# password is created once, so the home screen icon keeps working
-$keyFile = Join-Path $PSScriptRoot 'key.txt'
-if (-not (Test-Path $keyFile)) { [guid]::NewGuid().ToString('N').Substring(0, 8) | Set-Content $keyFile }
-$key = (Get-Content $keyFile -TotalCount 1).Trim()
-
-Add-Type -ReferencedAssemblies System, System.Drawing -TypeDefinition @'
+// View-only LAN server for phones, compiled into HoKuaBoxMobile.exe (C# 5)
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -76,18 +68,6 @@ public static class PhoneServer
         TcpListener listener = new TcpListener(IPAddress.IPv6Any, port);
         listener.Server.DualMode = true; // .local names often resolve to IPv6 first
         listener.Start();
-        Console.WriteLine("Folders: " + Names());
-        Console.WriteLine("Open on your phone (same Wi-Fi):");
-        foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces())
-        {
-            if (n.OperationalStatus != OperationalStatus.Up || n.GetIPProperties().GatewayAddresses.Count == 0) continue;
-            foreach (UnicastIPAddressInformation a in n.GetIPProperties().UnicastAddresses)
-                if (a.Address.AddressFamily == AddressFamily.InterNetwork)
-                    Console.WriteLine("  http://" + a.Address + ":" + port + "/" + key + "/");
-        }
-        Console.WriteLine("Fixed address (try this first, works even if the IP changes):");
-        Console.WriteLine("  http://" + Dns.GetHostName() + ".local:" + port + "/" + key + "/");
-        Console.WriteLine("Close this window to stop.");
         while (true)
         {
             Thread t = new Thread(Serve);
@@ -319,7 +299,3 @@ public static class PhoneServer
         }
     }
 }
-'@
-
-[PhoneServer]::data = Join-Path $PSScriptRoot '..\ho-kua-box\UserData'
-[PhoneServer]::Run($key, (Join-Path $PSScriptRoot 'app.html'), 8765)

@@ -6,7 +6,6 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
-using System.Management;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -128,7 +127,6 @@ class App : Form
     string qrUrl = "";
     Point mouse;
     Graphics g;
-    Process server;
     NotifyIcon tray;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
 
@@ -139,8 +137,9 @@ class App : Form
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr w);
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "/firewall") { SetFirewall(); return; } // the elevated copy of this program
         bool first;
         single = new Mutex(true, Name_, out first);
         wake = new EventWaitHandle(false, EventResetMode.AutoReset, Name_ + "-show");
@@ -175,6 +174,7 @@ class App : Form
         tray.ContextMenu.MenuItems.Add("結束（手機會連不到）", delegate { Quit(); });
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Open(); };
 
+        OpenFirewall();
         StartServer();
         LoadFolders();
         away = AwayUrl();
@@ -239,10 +239,10 @@ class App : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (!quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Tuck(); }
-        else { StopServer(); tray.Visible = false; }
+        else tray.Visible = false;
         base.OnFormClosing(e);
     }
-    void Quit() { quitting = true; StopServer(); tray.Visible = false; Application.Exit(); }
+    void Quit() { quitting = true; tray.Visible = false; Application.Exit(); }
     void Zoom()
     {
         Screen s = Screen.FromControl(this);
@@ -385,7 +385,7 @@ class App : Form
     }
 
     static readonly string[] Steps = {
-        "1. 按「新增資料夾」選要給手機看的資料夾。跳出 Windows 防火牆詢問時，允許「私人網路」。",
+        "1. 按「新增資料夾」選要給手機看的資料夾。第一次啟動跳出權限詢問時，按「是」。",
         "2. 如果要用行動網路連回電腦：電腦和手機都裝 Tailscale、登入同一帳號。\n電腦按下面的按鈕下載，手機掃旁邊的 QRCode 下載。",
         "3. 安裝手機 APP（手機連同一個 Wi-Fi）：\niPhone：掃 QRCode → 分享 → 加入主畫面（打開「以網頁 App 打開」）\nAndroid：掃 QRCode → 右上角「⋮」→ 加到主畫面",
         "4. 手機要看的時候：電腦要開著（別睡眠）、要有網路，這個程式和 Tailscale（有用到的話）也要開著。\n在家連 Wi-Fi 時會走 Wi-Fi，不花行動流量。" };
@@ -607,25 +607,74 @@ class App : Form
             else k.DeleteValue(Name_, false);
     }
 
-    // ---- server ----
-    void StartServer()
+    // ---- firewall ----
+    // asks for administrator rights once: opens port 8765 for this program, to the home network and Tailscale only
+    const string Rule = Name_ + "-app";
+    static void OpenFirewall()
     {
-        // stop any server left over from start.bat or an earlier run
         try
         {
-            using (ManagementObjectSearcher q = new ManagementObjectSearcher("SELECT ProcessId FROM Win32_Process WHERE Name='powershell.exe' AND CommandLine LIKE '%ho-kua-box-mobile%server.ps1%'"))
-                foreach (ManagementObject p in q.Get())
-                    try { Process.GetProcessById(Convert.ToInt32(p["ProcessId"])).Kill(); } catch { }
+            if (Netsh("show rule name=" + Rule) == 0) return; // already set up
+            MessageBox.Show("接下來 Windows 會詢問權限，請按「是」，手機才連得到這台電腦。", Name_);
+            using (Process p = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "/firewall")
+                { Verb = "runas", UseShellExecute = true }))
+                p.WaitForExit();
         }
-        catch { }
-        server = Process.Start(new ProcessStartInfo("powershell.exe",
-            "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(Dir, "server.ps1") + "\"")
-            { UseShellExecute = false, CreateNoWindow = true });
+        catch { } // refused: asked again next start
     }
-    void StopServer() { try { if (server != null && !server.HasExited) { server.Kill(); server.WaitForExit(3000); } } catch { } }
+    // runs elevated. Removing by program also clears a block rule left by a cancelled Windows prompt
+    static void SetFirewall()
+    {
+        string program = " program=\"" + Application.ExecutablePath + "\"";
+        Netsh("delete rule name=all dir=in" + program);
+        Netsh("delete rule name=" + Name_); // the port rule of the earlier version
+        Netsh("add rule name=" + Rule + " dir=in action=allow protocol=TCP localport=8765 remoteip=localsubnet,100.64.0.0/10 profile=any" + program);
+    }
+    static int Netsh(string arguments)
+    {
+        using (Process p = Process.Start(new ProcessStartInfo("netsh", "advfirewall firewall " + arguments)
+            { UseShellExecute = false, CreateNoWindow = true }))
+        {
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+    }
+
+    // the address of the network card that reaches the router; phones may not understand .local names
+    static string LanHost()
+    {
+        foreach (System.Net.NetworkInformation.NetworkInterface n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (n.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up || n.GetIPProperties().GatewayAddresses.Count == 0) continue;
+            foreach (System.Net.NetworkInformation.UnicastIPAddressInformation a in n.GetIPProperties().UnicastAddresses)
+                if (a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) return a.Address.ToString();
+        }
+        return Dns.GetHostName() + ".local";
+    }
+
+    // ---- server ----
+    // runs inside this program (PhoneServer.cs); the background thread ends when the program quits
+    void StartServer()
+    {
+        try
+        {
+            string file = Path.Combine(Dir, "key.txt"); // the passcode in the address
+            if (!File.Exists(file) || File.ReadAllText(file).Trim() == "")
+                File.WriteAllText(file, Guid.NewGuid().ToString("N").Substring(0, 8) + "\r\n");
+            string key = File.ReadAllText(file).Trim();
+            PhoneServer.data = Path.Combine(Dir, @"..\ho-kua-box\UserData");
+            new Thread(delegate()
+            {
+                try { PhoneServer.Run(key, Path.Combine(Dir, "app.html"), 8765); }
+                catch (Exception e) { ServerFailed(e); }
+            }) { IsBackground = true }.Start();
+        }
+        catch (Exception e) { ServerFailed(e); }
+    }
+    static void ServerFailed(Exception e) { MessageBox.Show("手機連線功能啟動失敗：" + e.Message, Name_); }
     static string Address()
     {
-        try { return "http://" + Dns.GetHostName() + ".local:8765/" + File.ReadAllText(Path.Combine(Dir, "key.txt")).Trim() + "/"; }
+        try { return "http://" + LanHost() + ":8765/" + File.ReadAllText(Path.Combine(Dir, "key.txt")).Trim() + "/"; }
         catch { return "啟動中…"; }
     }
     static string DesktopFolder()
@@ -645,9 +694,11 @@ class App : Form
         string exe = Application.ExecutablePath, fresh = Path.Combine(Dir, Exe + ".new.exe");
         string source = Path.Combine(Dir, Name_ + ".cs"), icon = Path.Combine(Dir, "ho-kua-box.ico");
         DateTime built = File.GetLastWriteTimeUtc(exe);
-        if (!File.Exists(source) || (File.GetLastWriteTimeUtc(source) <= built && File.GetLastWriteTimeUtc(icon) <= built)) return false;
+        string serving = Path.Combine(Dir, "PhoneServer.cs");
+        if (!File.Exists(source) || (File.GetLastWriteTimeUtc(source) <= built && File.GetLastWriteTimeUtc(serving) <= built
+            && File.GetLastWriteTimeUtc(icon) <= built)) return false;
         ProcessStartInfo info = new ProcessStartInfo(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "csc.exe"),
-            "/nologo /target:winexe /codepage:65001 /win32icon:ho-kua-box.ico /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:" + Exe + ".new.exe " + Name_ + ".cs")
+            "/nologo /target:winexe /codepage:65001 /win32icon:ho-kua-box.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:" + Exe + ".new.exe " + Name_ + ".cs PhoneServer.cs")
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, WorkingDirectory = Dir };
         using (Process p = Process.Start(info))
         {
