@@ -23,7 +23,7 @@ partial class App
     static void SetAutostart(bool on)
     {
         using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
-            if (on) k.SetValue(Name_, "\"" + Application.ExecutablePath + "\"");
+            if (on) k.SetValue(Name_, "\"" + Application.ExecutablePath + "\" /startup");
             else k.DeleteValue(Name_, false);
     }
 
@@ -168,7 +168,7 @@ partial class App
         }
         catch { return false; }
         single.Dispose();
-        Process.Start(exe);
+        Process.Start(exe, quiet ? "/startup" : "");
         return true;
     }
 }

@@ -107,9 +107,9 @@ partial class App
 
     static readonly string[] Steps = {
         "1. 按「新增資料夾」選要給手機看的資料夾。第一次啟動跳出權限詢問時，按「是」。",
-        "2. 如果要用行動網路連回電腦：電腦和手機都裝 Tailscale、登入同一帳號。\n電腦按下面的按鈕下載，手機掃旁邊的 QRCode 下載。",
-        "3. 安裝手機 APP（手機連同一個 Wi-Fi）：\niPhone：掃 QRCode → 分享 → 加入主畫面（打開「以網頁 App 打開」）\nAndroid：掃 QRCode → 右上角「⋮」→ 加到主畫面",
-        "4. 手機要看的時候：電腦要開著（別睡眠）、要有網路，這個程式和 Tailscale（有用到的話）也要開著。\n在家連 Wi-Fi 時會走 Wi-Fi，不花行動流量。" };
+        "2. 只在家裡看可以跳過。要在外面用行動網路看：電腦和手機都裝 Tailscale、登入同一帳號，兩邊都打開。\n電腦按下面的按鈕下載，手機掃旁邊的 QRCode 下載。",
+        "3. 安裝手機 APP（手機連同一個 Wi-Fi；要用 Tailscale 的話，電腦和手機都先打開它，再產生 QRCode）：\niPhone：掃 QRCode → 分享 → 加入主畫面（打開「以網頁 App 打開」）\nAndroid：掃 QRCode → 右上角「⋮」→ 加到主畫面",
+        "4. 手機要看的時候：電腦要開著（別睡眠）、要有網路，這個程式也要開著。\n用「Tailscale」網址安裝的：每次看都要打開 Tailscale，在家也一樣（在家會走 Wi-Fi，不花行動流量）。\n用「僅限同一 Wi-Fi」網址安裝的：不用開 Tailscale，但出門就連不到。" };
 
     void DrawHome(Font big, Font small)
     {
@@ -134,7 +134,7 @@ partial class App
         Hit(m, y, w, S(46), delegate { PickFolder(-1); });
         y += S(54);
 
-        Box(m, y, w, S(570), S(9), t[1], t[3]);
+        Box(m, y, w, S(598), S(9), t[1], t[3]);
         Say("使用說明", big, x, y + S(6), w - S(32), S(30), t[6]);
         using (Font text = new Font(Family(font), S(18), GraphicsUnit.Pixel))
             for (int i = 0, top = 38; i < Steps.Length; i++)
@@ -186,7 +186,7 @@ partial class App
         UrlRow(small, url, right, y);
     }
 
-    // which address the QR code on screen holds, and a quiet button to take it away
+    // which address the QR code on screen holds, and below it the button to take it away
     void UrlRow(Font small, string url, int x, int y)
     {
         int[] t = Themes[theme];
@@ -195,14 +195,11 @@ partial class App
         string label = "當前 QRCode 連線網址（" + (away != "" ? "Tailscale" : "僅限同一 Wi-Fi") + "）";
         Say(label, small, x, y, width, S(26), t[4]);
         Say(url, small, x, y + S(28), width, S(26), t[5]);
-        using (Font tiny = new Font(Family(font), S(13), GraphicsUnit.Pixel))
-        {
-            int w = S(96), left = x + Math.Min((int)g.MeasureString(label, small).Width + S(8), width - w);
-            bool over = new Rectangle(left, y, w, S(26)).Contains(mouse);
-            if (over) Box(left, y, w, S(26), S(6), t[2], -1);
-            Say("移除 QRCode", tiny, left, y, w, S(26), over ? 0xc93c37 : t[5], StringAlignment.Center);
-            Hit(left, y, w, S(26), delegate { qr = null; });
-        }
+        int top = y + S(62), w = S(120), h = S(30);
+        bool over = new Rectangle(x, top, w, h).Contains(mouse);
+        Box(x, top, w, h, S(6), over ? 0xe9a19d : 0xf3c4c1, -1); // light red in every theme
+        Say("移除 QRCode", small, x, top, w, h, 0x7a2320, StringAlignment.Center);
+        Hit(x, top, w, h, delegate { qr = null; });
     }
 
     void DrawPrefs(Font big, Font small)

@@ -2,19 +2,24 @@
 
 ## 使用方法
 
-1. 電腦執行 `HoKuaBoxMobile.exe`（沒有這個檔案就先執行 `build.bat`）。視窗沒出現時，按一下右下角的圖示。
+1. 電腦執行 `HoKuaBoxMobile.exe`（沒有這個檔案就先執行 `build.bat`）。自己開啟會出現視窗；開機自動啟動時只在右下角，按一下圖示就會打開視窗。
 2. 按「新增資料夾」選要開放的資料夾，選完立刻生效。第一次啟動跳出權限詢問時按「是」，程式會自己設定防火牆。
-3. 安裝手機 APP（手機連同一個 Wi-Fi）。按視窗上的「產生 QRCode」（要用行動網路連線，先等 Tailscale 連好再產生）：
+3. 安裝手機 APP（手機連同一個 Wi-Fi）。按視窗上的「產生 QRCode」（要用 Tailscale 的話，電腦和手機都先打開它，再產生）：
    - iPhone：掃 QRCode → 分享 → 加入主畫面（打開「以網頁 App 打開」）。
    - Android：掃 QRCode → 右上角「⋮」→ 加到主畫面。
 
-4. 手機要看的時候：電腦要開著（別睡眠）、要有網路，這個程式和 Tailscale（有用到的話）也要開著。
+4. 手機要看的時候：電腦要開著（別睡眠）、要有網路，這個程式也要開著。要不要開 Tailscale，看安裝時用的是哪種網址（視窗上 QRCode 旁邊有寫）：
 
-裝了 Tailscale 後，手機在家連 Wi-Fi 時仍會走 Wi-Fi 直連，不花行動流量。
+| 安裝時的網址 | 在家（同一個 Wi-Fi） | 外出 |
+|---|---|---|
+| Tailscale | 電腦和手機都要開 Tailscale，資料走 Wi-Fi，不花行動流量 | 電腦和手機都要開 Tailscale，會用行動流量 |
+| 僅限同一 Wi-Fi（電腦沒開 Tailscale 時產生的） | 不用開 Tailscale | 連不到 |
+
+手機圖示只記得安裝時的那個網址，所以用 Tailscale 網址安裝的，在家也不能關掉 Tailscale。iPhone 可以自動打開：Tailscale App → 右上角頭像 → VPN On Demand，把 Wi-Fi 和行動網路都設成 Always。
 
 ### 如果要用行動網路連回電腦：
 
-電腦和手機都安裝 [Tailscale](https://tailscale.com/download) 並登入同一個帳號（視窗上有電腦的下載按鈕、手機的下載 QRCode），再產生 QRCode 重新安裝。裝了 Tailscale 後，QRCode 的網址會自動換成在家、在外都能用的那個。
+電腦和手機都安裝 [Tailscale](https://tailscale.com/download) 並登入同一個帳號、都打開（視窗上有電腦的下載按鈕、手機的下載 QRCode），再產生 QRCode 重新安裝。裝了 Tailscale 後，QRCode 的網址會自動換成在家、在外都能用的那個。
 
 ### 開放的範圍
 
@@ -70,6 +75,6 @@
 
 | 要改什麼 | 檔案 |
 |---|---|
-| 手動編譯 | build.bat（只能用英數字元） |
+| 手動編譯（還沒有 exe 時用） | build.bat（只能用英數字元） |
 | 圖示（exe、右下角、iPhone 主畫面） | ho-kua-box.ico、ho-kua-box.png |
 | 字型、影片封面的來源 | 借用 `../ho-kua-box` 的字型和 `UserData`；視窗字型先找 `../claude-manager/fonts` |

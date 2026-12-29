@@ -21,6 +21,7 @@ partial class App : Form
     static readonly string Dir = Path.GetDirectoryName(Application.ExecutablePath);
     static Mutex single;
     static EventWaitHandle wake;
+    static bool quiet; // started by Windows at logon: stay in the tray. Started by the user: show the window
 
     // window, panel, raise, line, text, dim, accent, button fill, text on fill
     static readonly string[] ThemeNames = { "松影", "深海", "米紙", "青瓷" };
@@ -40,7 +41,7 @@ partial class App : Form
     readonly List<string> folders = new List<string>(); // shared with the phone
     DateTime toastUntil;
     int scroll, rows = 1;
-    bool prefs, quitting, sliding, shown = true;
+    bool prefs, quitting, sliding;
     float dpi = 1, shrink = 1; // shrink: smaller than chosen when the screen is too short
     bool[,] qr; // shown only while qrUrl is still the install address
     string qrUrl = "";
@@ -59,10 +60,11 @@ partial class App : Form
     static void Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "/firewall") { SetFirewall(); return; } // the elevated copy of this program
+        quiet = args.Length > 0 && args[0] == "/startup";
         bool first;
         single = new Mutex(true, Name_, out first);
         wake = new EventWaitHandle(false, EventResetMode.AutoReset, Name_ + "-show");
-        if (!first) { wake.Set(); return; } // already running: just show it
+        if (!first) { if (!quiet) wake.Set(); return; } // already running: just show it
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         if (SelfUpdate()) return; // a newer build has been started
@@ -79,13 +81,13 @@ partial class App : Form
         StartPosition = FormStartPosition.CenterScreen;
         DoubleBuffered = true;
         ResizeRedraw = true;
-        LoadPrefs(); // first run has no gui.ini, so the window shows
+        LoadPrefs();
         try { File.Delete(Path.Combine(Dir, Exe + ".old.exe")); } catch { }
         // replace the shortcut made by the earlier autostart.bat
         string old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "ho-kua-box-mobile.lnk");
         if (File.Exists(old)) { File.Delete(old); SetAutostart(true); }
 
-        if (Autostart()) SetAutostart(true); // point it at this exe, which may have been renamed
+        if (Autostart()) SetAutostart(true); // point it at this exe, which may have been renamed, with /startup
 
         Icon = MakeIcon();
         tray = new NotifyIcon { Icon = Icon, Text = Name_, Visible = true, ContextMenu = new ContextMenu() };
@@ -107,7 +109,7 @@ partial class App : Form
             if (Visible && ++ticks % 2 == 0) { FindAddress(); Invalidate(); }
         };
         timer.Start();
-        if (shown) Open();
+        if (!quiet) Open();
     }
 
     // once a second, not on every repaint: listing the network cards is slow
@@ -120,11 +122,11 @@ partial class App : Form
     {
         Rectangle area = (IsHandleCreated ? Screen.FromControl(this) : Screen.PrimaryScreen).WorkingArea;
         shrink = 1;
-        shrink = Math.Min(1f, area.Height / (K * 779)); // 739 + one folder row
-        int room = (int)((area.Height / K - 739) / 40);
+        shrink = Math.Min(1f, area.Height / (K * 807)); // 767 + one folder row
+        int room = (int)((area.Height / K - 767) / 40);
         rows = Math.Max(1, Math.Min(folders.Count, room)); // the rest is reached with the mouse wheel
         scroll = Math.Max(0, Math.Min(scroll, folders.Count - rows));
-        MinimumSize = new Size(S(580), S(779));
+        MinimumSize = new Size(S(580), S(807));
         if (WindowState == FormWindowState.Maximized) return;
         // wide enough that no line of the instructions wraps, as far as the screen allows
         float longest = 0;
@@ -135,7 +137,7 @@ partial class App : Form
             foreach (string step in Steps) longest = Math.Max(longest, screen.MeasureString(step, text).Width);
         }
         // Size, not ClientSize: the thick frame is all client area (see WndProc)
-        Size = new Size(Math.Min(area.Width, Math.Max(S(716), (int)longest + S(80))), S(739 + 40 * rows));
+        Size = new Size(Math.Min(area.Width, Math.Max(S(716), (int)longest + S(80))), S(767 + 40 * rows));
         if (Visible && Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
         if (Visible && Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
     }
@@ -144,8 +146,8 @@ partial class App : Form
         scroll = Math.Max(0, Math.Min(scroll - Math.Sign(e.Delta), folders.Count - rows));
         Invalidate();
     }
-    void Open() { Show(); Activate(); shown = true; Save(); }
-    void Tuck() { Hide(); shown = false; Save(); }
+    void Open() { Show(); Activate(); }
+    void Tuck() { Hide(); }
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -253,7 +255,7 @@ partial class App : Form
     // ---- settings ----
     void Save()
     {
-        try { File.WriteAllText(Path.Combine(Dir, "gui.ini"), theme + " " + font + " " + size + " " + (shown ? 1 : 0)); } catch { }
+        try { File.WriteAllText(Path.Combine(Dir, "gui.ini"), theme + " " + font + " " + size); } catch { }
     }
     void LoadPrefs()
     {
@@ -263,7 +265,6 @@ partial class App : Form
             theme = int.Parse(p[0]) % 4;
             for (int i = 0; i < 9; i++) if (Fonts[i, 0] == p[1]) font = p[1];
             size = Math.Max(80, Math.Min(140, int.Parse(p[2])));
-            shown = p.Length < 4 || p[3] != "0";
         }
         catch { }
     }
