@@ -4,22 +4,28 @@
 
 1. 電腦執行 `HoKuaBoxMobile.exe`（沒有這個檔案就先執行 `build.bat`）。自己開啟會出現視窗；開機自動啟動時只在右下角，按一下圖示就會打開視窗。
 2. 按「新增資料夾」選要開放的資料夾，選完立刻生效。第一次啟動跳出權限詢問時按「是」，程式會自己設定防火牆。
-3. 安裝手機 APP（手機連同一個 Wi-Fi）。按視窗上的「產生 QRCode」（要用 Tailscale 的話，電腦和手機都先打開它，再產生）：
-   - iPhone：掃 QRCode → 分享 → 加入主畫面（打開「以網頁 App 打開」）。
-   - Android：掃 QRCode → 右上角「⋮」→ 加到主畫面。
+3. 要在外面看才需要做：
+   - 電腦和手機都裝 [Tailscale](https://tailscale.com/download)、登入同一個帳號。
+   - 按視窗上的「分享電腦 IP」，在打開的網頁點這台電腦右邊的「⋯」→ Edit route settings → 勾選 IP → Save。
+   - 到路由器把電腦的 IP 固定（DHCP 保留），IP 變了手機會連不到。
+4. 安裝手機 APP：手機連同一個 Wi-Fi，按「產生 QRCode」再掃。
+   - iPhone：分享 → 加入主畫面（打開「以網頁 App 打開」）。
+   - Android：右上角「⋮」→ 加到主畫面。
+5. 手機要看的時候，電腦（別睡眠）和這個程式要開著。
 
-4. 手機要看的時候：電腦要開著（別睡眠）、要有網路，這個程式也要開著。要不要開 Tailscale，看安裝時用的是哪種網址（視窗上 QRCode 旁邊有寫）：
+QRCode 旁邊會寫目前是哪種網址，手機圖示只記得安裝時的那個：
 
-| 安裝時的網址 | 在家（同一個 Wi-Fi） | 外出 |
+| 網址 | 在家（同一個 Wi-Fi） | 外出 |
 |---|---|---|
-| Tailscale | 電腦和手機都要開 Tailscale，資料走 Wi-Fi，不花行動流量 | 電腦和手機都要開 Tailscale，會用行動流量 |
-| 僅限同一 Wi-Fi（電腦沒開 Tailscale 時產生的） | 不用開 Tailscale | 連不到 |
+| 在家、外出都能用（分享 IP 之後） | 不用開 Tailscale | 手機打開 Tailscale |
+| 在家也要開 Tailscale（還沒分享 IP） | 要開 Tailscale | 要開 Tailscale |
+| 僅限同一 Wi-Fi（電腦沒開 Tailscale） | 不用開 Tailscale | 連不到 |
 
-手機圖示只記得安裝時的那個網址，所以用 Tailscale 網址安裝的，在家也不能關掉 Tailscale。iPhone 可以自動打開：Tailscale App → 右上角頭像 → VPN On Demand，把 Wi-Fi 和行動網路都設成 Always。
+iPhone 可以自動開關 Tailscale：Tailscale App → 右上角頭像 → VPN On Demand，行動網路選 Always，Wi-Fi 選 Except On 並加入家裡的 Wi-Fi。
 
-### 如果要用行動網路連回電腦：
+### 手機連不到時
 
-電腦和手機都安裝 [Tailscale](https://tailscale.com/download) 並登入同一個帳號、都打開（視窗上有電腦的下載按鈕、手機的下載 QRCode），再產生 QRCode 重新安裝。裝了 Tailscale 後，QRCode 的網址會自動換成在家、在外都能用的那個。
+依序檢查：電腦有沒有睡眠或關機、程式有沒有開、外出時手機的 Tailscale 有沒有開、電腦的 IP 有沒有變、Tailscale 登入有沒有過期（在 [裝置頁](https://login.tailscale.com/admin/machines) 對電腦和手機選 Disable key expiry 就不會過期）。
 
 ### 開放的範圍
 
@@ -65,7 +71,7 @@
 |---|---|
 | 視窗行為、滑鼠、開放的資料夾、右下角圖示、讀寫 gui.ini | src/Ho-kua-box-mobile.cs |
 | 視窗畫面、使用說明文字、設定頁 | src/Paint.cs |
-| 開機自動啟動、防火牆、連線網址、啟動伺服器、自動編譯 | src/Setup.cs |
+| 開機自動啟動、防火牆、連線網址、分享電腦 IP、啟動伺服器、自動編譯 | src/Setup.cs |
 | 視窗字型（讀 woff2） | src/Fonts.cs |
 | QRCode 產生 | src/Qr.cs |
 | 伺服器：網址、清單、傳送檔案、檔案類型 | src/PhoneServer.cs |

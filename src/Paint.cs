@@ -107,9 +107,9 @@ partial class App
 
     static readonly string[] Steps = {
         "1. 按「新增資料夾」選要給手機看的資料夾。第一次啟動跳出權限詢問時，按「是」。",
-        "2. 只在家裡看可以跳過。要在外面用行動網路看：電腦和手機都裝 Tailscale、登入同一帳號，兩邊都打開。\n電腦按下面的按鈕下載，手機掃旁邊的 QRCode 下載。",
-        "3. 安裝手機 APP（手機連同一個 Wi-Fi；要用 Tailscale 的話，電腦和手機都先打開它，再產生 QRCode）：\niPhone：掃 QRCode → 分享 → 加入主畫面（打開「以網頁 App 打開」）\nAndroid：掃 QRCode → 右上角「⋮」→ 加到主畫面",
-        "4. 手機要看的時候：電腦要開著（別睡眠）、要有網路，這個程式也要開著。\n用「Tailscale」網址安裝的：每次看都要打開 Tailscale，在家也一樣（在家會走 Wi-Fi，不花行動流量）。\n用「僅限同一 Wi-Fi」網址安裝的：不用開 Tailscale，但出門就連不到。" };
+        "2. 只在家裡看可以跳過。要在外面看：電腦和手機都裝 Tailscale、登入同一帳號，再按「分享電腦 IP」。\n在打開的網頁點這台電腦右邊的「⋯」→ Edit route settings → 勾選 IP → Save。",
+        "3. 安裝手機 APP：手機連同一個 Wi-Fi，掃 QRCode。\niPhone：分享 → 加入主畫面（打開「以網頁 App 打開」）\nAndroid：右上角「⋮」→ 加到主畫面",
+        "4. 手機要看的時候：電腦（別睡眠）和這個程式要開著。\n在家連 Wi-Fi 不用開 Tailscale，外出時手機再打開。" };
 
     void DrawHome(Font big, Font small)
     {
@@ -134,7 +134,7 @@ partial class App
         Hit(m, y, w, S(46), delegate { PickFolder(-1); });
         y += S(54);
 
-        Box(m, y, w, S(598), S(9), t[1], t[3]);
+        Box(m, y, w, S(570), S(9), t[1], t[3]);
         Say("使用說明", big, x, y + S(6), w - S(32), S(30), t[6]);
         using (Font text = new Font(Family(font), S(18), GraphicsUnit.Pixel))
             for (int i = 0, top = 38; i < Steps.Length; i++)
@@ -152,7 +152,8 @@ partial class App
     void PhoneStore(Font small, int x, int y)
     {
         int side = S(110), qx = x + S(184);
-        Chip("電腦下載 Tailscale", small, x, y + (side - S(30)) / 2, S(170), S(30), true, delegate { Process.Start("https://tailscale.com/download"); });
+        Chip("電腦下載 Tailscale", small, x, y + S(18), S(170), S(30), true, delegate { Process.Start("https://tailscale.com/download"); });
+        Chip(Everywhere ? "✓ 已分享電腦 IP" : "分享電腦 IP", small, x, y + S(62), S(170), S(30), !Everywhere, ShareIp);
         DrawQr(storeQr, qx, y, side);
         Say("← 手機掃這個下載 Tailscale", small, qx + side + S(10), y, Width - qx - side - S(39), side, Themes[theme][5]);
     }
@@ -172,15 +173,15 @@ partial class App
     void QrArea(Font big, Font small, int x, int y)
     {
         int[] t = Themes[theme];
-        // one install address: with Tailscale its address works both at home and outside
-        string url = away != "" ? away : lan;
+        // the shared home address needs Tailscale only outside; the Tailscale address needs it always
+        string url = away != "" && !Everywhere ? away : lan;
         int side = S(160), right = x + side + S(14);
         if (qr != null && qrUrl == url) DrawQr(qr, x, y, side);
         else
         {
             Box(x, y, side, side, S(6), t[2], t[3]);
             Say("產生 QRCode", big, x, y + S(20), side, S(36), t[6], StringAlignment.Center);
-            Say("要用行動網路連線的話，請等 Tailscale 連線完畢再產生", small, x + S(10), y + S(60), side - S(20), S(84), t[4], StringAlignment.Center, true);
+            Say("要在外面看的話，請先做完步驟 2 再產生", small, x + S(10), y + S(60), side - S(20), S(84), t[4], StringAlignment.Center, true);
             Hit(x, y, side, side, delegate { if (url.StartsWith("http")) { qr = Qr.Make(url); qrUrl = url; } });
         }
         UrlRow(small, url, right, y);
@@ -192,7 +193,7 @@ partial class App
         int[] t = Themes[theme];
         int width = Width - x - S(29);
         if (qr == null || qrUrl != url) { Say("尚未產生 QRCode", small, x, y, width, S(26), t[5]); return; }
-        string label = "當前 QRCode 連線網址（" + (away != "" ? "Tailscale" : "僅限同一 Wi-Fi") + "）";
+        string label = "當前 QRCode 連線網址（" + (Everywhere ? "在家、外出都能用" : away != "" ? "在家也要開 Tailscale" : "僅限同一 Wi-Fi") + "）";
         Say(label, small, x, y, width, S(26), t[4]);
         Say(url, small, x, y + S(28), width, S(26), t[5]);
         int top = y + S(62), w = S(120), h = S(30);

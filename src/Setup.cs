@@ -43,6 +43,58 @@ partial class App
         return "";
     }
 
+    // ---- one address for home and outside ----
+    // Tailscale can share this computer's home address: on the same Wi-Fi the phone reaches it directly, elsewhere through Tailscale
+    static string tailscale = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Tailscale\tailscale.exe");
+    static volatile string sharedIp = ""; // the home address once it is shared and approved
+    static string Tailscale(string arguments, out int code)
+    {
+        using (Process p = Process.Start(new ProcessStartInfo(tailscale, arguments)
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 }))
+        {
+            string output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            code = p.ExitCode;
+            return output;
+        }
+    }
+    static void CheckShare(object state)
+    {
+        try
+        {
+            int code;
+            string ip = LanHost(), json = File.Exists(tailscale) ? Tailscale("status --json", out code) : "";
+            int peers = json.IndexOf("\"Peer\":"); // only this computer's own part
+            sharedIp = (peers < 0 ? json : json.Substring(0, peers)).Contains("\"" + ip + "/32\"") ? ip : "";
+        }
+        catch { }
+    }
+    void ShareIp()
+    {
+        try
+        {
+            IPAddress ip;
+            if (!File.Exists(tailscale)) { MessageBox.Show("請先安裝 Tailscale 並登入。", Name_); return; }
+            if (!IPAddress.TryParse(LanHost(), out ip)) { MessageBox.Show("找不到電腦的本地 IP，請確認已連上路由器。", Name_); return; }
+            // keep other shared routes; drop an older address of this computer
+            int code;
+            string near = ip.ToString().Substring(0, ip.ToString().LastIndexOf('.') + 1);
+            List<string> routes = new List<string> { ip + "/32" };
+            string prefs = Tailscale("debug prefs", out code);
+            Match list = Regex.Match(prefs, "\"AdvertiseRoutes\"\\s*:\\s*(null|\\[([^\\]]*)\\])");
+            if (code != 0 || !list.Success) { MessageBox.Show("讀不到 Tailscale 的設定，請確認 Tailscale 已打開並登入。", Name_); return; }
+            foreach (Match m in Regex.Matches(list.Groups[2].Value, "\"([^\"]+)\""))
+            {
+                string route = m.Groups[1].Value;
+                if (!routes.Contains(route) && !(route.StartsWith(near) && route.EndsWith("/32"))) routes.Add(route);
+            }
+            Tailscale("set --advertise-routes=" + string.Join(",", routes.ToArray()), out code);
+            if (code != 0) { MessageBox.Show("分享失敗，請確認 Tailscale 已打開並登入。", Name_); return; }
+            Process.Start("https://login.tailscale.com/admin/machines"); // the user approves it there
+        }
+        catch (Exception e) { MessageBox.Show(e.Message, "分享失敗"); }
+    }
+
     // ---- firewall ----
     // asks for administrator rights once: opens port 8765 for this program, to the home network and Tailscale only
     const string Rule = Name_ + "-app";
