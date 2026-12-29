@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-public static class PhoneServer
+public static partial class PhoneServer
 {
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int StrCmpLogicalW(string a, string b);
@@ -100,6 +100,12 @@ public static class PhoneServer
                 Reload(); // every request, so a removed folder is cut off at once
                 if (url == "") Send(net, "text/html; charset=utf-8", File.ReadAllBytes(page));
                 else if (url == "ho-kua-box.png") SendFile(net, Path.Combine(Path.GetDirectoryName(page), url), null); // home screen icon
+                else if (System.Text.RegularExpressions.Regex.IsMatch(url, "^web/[a-z]+\\.(css|js)$")) // parts of app.html
+                {
+                    string part = Path.Combine(Path.GetDirectoryName(page), url);
+                    if (File.Exists(part)) Send(net, (url.EndsWith(".css") ? "text/css" : "text/javascript") + "; charset=utf-8", File.ReadAllBytes(part));
+                    else Head(net, "404 Not Found", "text/plain", 0, "");
+                }
                 else if (url == "roots")
                     Send(net, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Names()));
                 else if (url.StartsWith("list?p="))
@@ -152,73 +158,14 @@ public static class PhoneServer
 
     static string[] Sorted(string[] items) { Array.Sort(items, StrCmpLogicalW); return items; }
 
-    static string Cover(string dir, int depth)
-    {
-        try
-        {
-            foreach (string f in Sorted(Directory.GetFiles(dir)))
-                if (Type(f) != null && Type(f).StartsWith("image/")) return f;
-            foreach (string f in Sorted(Directory.GetFiles(dir)))
-            { string t = Thumb(f); if (t != null) return t; }
-            if (depth > 0)
-                foreach (string d in Sorted(Directory.GetDirectories(dir)))
-                { string c = Cover(d, depth - 1); if (c != null) return c; }
-        }
-        catch (Exception) { }
-        return null;
-    }
-
-    static Dictionary<string, byte[]> shrunk = new Dictionary<string, byte[]>();
-
-    // small covers, kept in memory only; null = send the original
-    static byte[] Shrink(string file)
-    {
-        byte[] result;
-        lock (shrunk) if (shrunk.TryGetValue(file, out result)) return result;
-        try
-        {
-            using (FileStream s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (System.Drawing.Image img = System.Drawing.Image.FromStream(s))
-            {
-                if (img.Width > 320)
-                    using (System.Drawing.Bitmap small = new System.Drawing.Bitmap(img, 320, img.Height * 320 / img.Width))
-                    using (MemoryStream m = new MemoryStream())
-                    { small.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg); result = m.ToArray(); }
-            }
-        }
-        catch (Exception) { }
-        lock (shrunk) shrunk[file] = result;
-        return result;
-    }
-
-    static string Hash(string text)
-    {
-        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
-            return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text)), 0, 8).Replace("-", "").ToLowerInvariant();
-    }
-
-    // same naming as the desktop app: cover chosen by the user first, then the automatic one
-    static string Thumb(string file)
-    {
-        string type = Type(file);
-        if (type == null || !type.StartsWith("video/")) return null;
-        FileInfo info = new FileInfo(file);
-        string name = Hash(info.Length + "|" + info.LastWriteTimeUtc.Ticks) + ".jpg";
-        string custom = Path.Combine(data, "covers", name);
-        if (File.Exists(custom)) return custom;
-        // the desktop app keeps one thumbs folder per library
-        string thumbs = Path.Combine(data, "cache", "thumbs");
-        if (Directory.Exists(thumbs))
-            foreach (string d in Directory.GetDirectories(thumbs))
-                if (File.Exists(Path.Combine(d, name))) return Path.Combine(d, name);
-        return null;
-    }
-
     static string List(string dir)
     {
         List<string> dirs = new List<string>(), files = new List<string>();
         foreach (string d in Sorted(Directory.GetDirectories(dir)))
         {
+            // $RECYCLE.BIN and the like, when a whole drive is shared
+            const FileAttributes system = FileAttributes.Hidden | FileAttributes.System;
+            if ((File.GetAttributes(d) & system) == system) continue;
             dirs.Add(Js(Path.GetFileName(d))); // covers are looked up later, so the list shows at once
         }
         foreach (string f in Sorted(Directory.GetFiles(dir)))
@@ -268,6 +215,7 @@ public static class PhoneServer
     static void Head(Stream net, string status, string type, long length, string extra)
     {
         if (type.StartsWith("image/") || type.StartsWith("font/")) extra += "Cache-Control: max-age=86400\r\n";
+        else if (type.StartsWith("text/")) extra += "Cache-Control: no-cache\r\n"; // page, css and js always match
         byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + length +
             "\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n" + extra + "\r\n");
         net.Write(head, 0, head.Length);
