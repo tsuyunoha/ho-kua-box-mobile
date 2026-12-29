@@ -10,7 +10,13 @@ function look() {
   root.style.setProperty('--font', font);
   root.style.setProperty('--size', size + 'px');
   $('size').value = size;
-  document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--bg').trim();
+  const css = getComputedStyle(root), bg = css.getPropertyValue('--bg').trim(), ink = css.getPropertyValue('--text').trim();
+  document.querySelector('meta[name=theme-color]').content = bg;
+  // for the loading screen of the next start, which shows before style.css has arrived
+  localStorage.bg = bg; localStorage.ink = ink;
+  root.style.background = bg;
+  root.style.setProperty('--bootbg', bg);
+  root.style.setProperty('--boottext', ink);
   for (const b of $('themes').children) b.classList.toggle('on', b.dataset.theme === theme);
   for (const b of $('fonts').children) b.classList.toggle('on', b.value === font);
 }

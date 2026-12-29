@@ -9,7 +9,36 @@
 <link rel="apple-touch-icon" href="ho-kua-box.png">
 <link rel="icon" href="ho-kua-box.png">
 <title>好看櫃</title>
-<link rel="stylesheet" href="web/style.css">
+<style>
+/* the loading screen comes with the page itself, so it shows before anything else has arrived */
+html{background:#232624}
+#boot{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:0 24px;text-align:center;font:17px sans-serif;background:var(--bootbg,#232624);color:var(--boottext,#cfcdc4);touch-action:none}
+#boot[hidden]{display:none}
+#boot i{display:block;width:220px;height:8px;border-radius:4px;overflow:hidden;background:#8885}
+#boot i::before{content:"";display:block;height:100%;width:var(--done,0%);background:currentColor;transition:width .2s}
+#boot button{font:inherit;color:inherit;background:none;border:2px solid;border-radius:8px;padding:10px 20px;min-height:0}
+</style>
+<div id="boot"><b>載入中…</b><i></i><button hidden></button></div>
+<script>
+// loading screen: text, how far (0-100), optional button
+function boot(text, done, label, click) {
+  const box = document.getElementById('boot'), button = box.lastElementChild;
+  box.hidden = false;
+  box.firstElementChild.textContent = text;
+  box.style.setProperty('--done', done + '%');
+  button.hidden = !label;
+  button.textContent = label || '';
+  button.onclick = click || null;
+}
+// colors of the chosen theme, saved by look.js
+if (localStorage.bg) {
+  const root = document.documentElement;
+  root.style.background = localStorage.bg;
+  root.style.setProperty('--bootbg', localStorage.bg);
+  root.style.setProperty('--boottext', localStorage.ink);
+}
+boot('載入中…', 10);
+</script>
 <header class="bar"><button id="up">←</button><b id="title"></b><button id="setting">⚙</button></header>
 <div id="shade" hidden></div>
 <div id="settings" hidden>主題<div id="themes"></div>字型<div id="fonts"></div>字體大小<input id="size" type="range" min="13" max="24"><p>如果要用行動網路連回電腦：手機和電腦都安裝 Tailscale、登入同一個帳號，手機保持開啟，再用電腦視窗上的「產生 QRCode」重新安裝。</p><a href="https://tailscale.com/download" target="_blank" rel="noopener" style="color:var(--accent)">下載 Tailscale</a></div>
@@ -27,10 +56,37 @@
   <div id="wait" hidden><span></span><i></i></div>
   <div id="ctl" hidden><div><span id="time"></span><input id="seek" type="range" min="0" max="1000" value="0"><span id="volwrap"><span id="volpop" hidden><input id="vol" type="range" max="1" step="0.05" value="1"><span id="volnum"></span></span><button id="mute"></button></span><button id="speed"></button><button id="fs"></button></div></div>
 </div>
-<script src="web/common.js"></script>
-<script src="web/player.js"></script>
-<script src="web/gestures.js"></script>
-<script src="web/comic.js"></script>
-<script src="web/look.js"></script>
-<script src="web/list.js"></script>
+<script>
+// load the parts one after another and move the bar along; list.js, the last one, opens the list and hides the loading screen
+(async () => {
+  const parts = ['style.css', 'common.js', 'player.js', 'gestures.js', 'comic.js', 'look.js', 'list.js'];
+  const again = () => location.reload();
+  // ask for all of them at once, so a slow connection waits one time instead of seven
+  for (const name of parts) {
+    const early = document.createElement('link');
+    early.rel = 'preload'; early.as = name.endsWith('.css') ? 'style' : 'script'; early.href = 'web/' + name;
+    document.head.append(early);
+  }
+  let slow;
+  for (let i = 0; i < parts.length; i++) {
+    const name = parts[i], css = name.endsWith('.css');
+    boot('更新中… ' + (i + 1) + ' / ' + parts.length, 10 + i * 80 / parts.length);
+    clearTimeout(slow);
+    slow = setTimeout(() => boot('電腦回應很慢，還在等…', 10 + i * 80 / parts.length, '重試', again), 8000);
+    try {
+      await new Promise((ok, fail) => {
+        const part = document.createElement(css ? 'link' : 'script');
+        part.onload = ok;
+        part.onerror = fail;
+        if (css) { part.rel = 'stylesheet'; part.href = 'web/' + name; } else part.src = 'web/' + name;
+        document.head.append(part);
+      });
+    } catch {
+      clearTimeout(slow);
+      return boot('載入失敗。請確認電腦開著、好看櫃程式正在執行；剛更新過程式的話，先結束再重新開啟。', 0, '重試', again);
+    }
+  }
+  clearTimeout(slow);
+})();
+</script>
 </html>

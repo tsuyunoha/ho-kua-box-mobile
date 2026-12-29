@@ -76,12 +76,33 @@ addEventListener('touchend', e => {
   else if (child[here()] !== undefined) go(child[here()]);
 });
 onhashchange = show;
-show();
+boot('讀取清單…', 95, '重試', () => location.reload());
+show().finally(() => { $('boot').hidden = true; });
+
+// reload only once the computer answers: leaving this page earlier shows a blank screen for as long as the connection takes
+let updating = 0;
+async function update() {
+  const id = ++updating;
+  const stop = () => { updating++; $('boot').hidden = true; };
+  boot('連接電腦中…', 5, '取消', stop);
+  while (id === updating) {
+    const cut = new AbortController(), timer = setTimeout(() => cut.abort(), 5000);
+    try {
+      const res = await fetch('roots', { cache: 'no-store', signal: cut.signal });
+      if (id !== updating) return;
+      if (res.ok) { boot('更新中…', 10); return location.reload(); }
+    } catch {}
+    clearTimeout(timer);
+    if (id !== updating) return;
+    boot('連不到電腦，自動重試中… 請確認電腦開著、好看櫃程式正在執行', 5, '取消', stop);
+    await new Promise(next => setTimeout(next, 2000));
+  }
+}
 
 // pull down at the top of a list page and let go: reload the whole app
 let from = null, pull = 0;
 addEventListener('touchstart', e => {
-  const free = e.touches.length === 1 && scrollY <= 0 && $('view').hidden && $('settings').hidden && (window.visualViewport?.scale || 1) <= 1.05;
+  const free = $('boot').hidden && e.touches.length === 1 && scrollY <= 0 && $('view').hidden && $('settings').hidden && (window.visualViewport?.scale || 1) <= 1.05;
   from = free ? e.touches[0] : null;
   pull = 0;
 }, { passive: true });
@@ -97,8 +118,8 @@ addEventListener('touchmove', e => {
 for (const type of ['touchend', 'touchcancel']) addEventListener(type, () => {
   const go = type === 'touchend' && pull > 110;
   from = null; pull = 0;
-  if (go) return location.reload();
   $('pull').hidden = true;
+  if (go) update();
 });
 
 // a folder newly shared on the computer: tell the user to pull down
