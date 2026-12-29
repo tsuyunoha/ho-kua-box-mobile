@@ -1,5 +1,11 @@
 # 好看櫃手機版（只能觀看）
 
+## 拿到 ZIP 的人
+
+- 需要 Windows 10 或 11，不用安裝。先把 ZIP 整個解壓縮到固定的資料夾，再執行 `HoKuaBoxMobile.exe`。
+- 出現「Windows 已保護您的電腦」時，按「更多資訊」→「仍要執行」（程式沒有付費的數位簽章）。
+- 更新：右下角圖示按「結束」，把新版解壓縮覆蓋到原本的資料夾。網址、資料夾清單和外觀設定都會保留。
+
 ## 使用方法
 
 1. 電腦執行 `HoKuaBoxMobile.exe`（沒有這個檔案就先執行 `build.bat`）。自己開啟會出現視窗；開機自動啟動時只在右下角，按一下圖示就會打開視窗。
@@ -92,6 +98,7 @@ VPN On Demand 的設法：Tailscale App → 右上角頭像 → VPN On Demand，
 
 | 要改什麼 | 檔案 |
 |---|---|
+| 做給別人的 ZIP（輸出到 `dist`，內附字型，不含 key.txt、folders.txt、gui.ini） | pack.bat（只能用英數字元） |
 | 手動編譯（還沒有 exe 時用） | build.bat（只能用英數字元） |
 | 圖示（exe、右下角、iPhone 主畫面） | ho-kua-box.ico、ho-kua-box.png |
-| 字型、影片封面的來源 | 借用 `../ho-kua-box` 的字型和 `UserData`；視窗字型先找 `../claude-manager/fonts` |
+| 字型、影片封面的來源 | 有 `fonts` 資料夾就先用（只有 ZIP 裡有），否則借用 `../ho-kua-box` 的字型和 `UserData`；視窗字型先找 `../claude-manager/fonts` |

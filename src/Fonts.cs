@@ -35,7 +35,8 @@ partial class App
         if (loaded.TryGetValue(name, out result)) return result;
         try
         {
-            string path = Path.Combine(Dir, @"..\claude-manager\fonts\" + name + ".woff2");
+            string path = Path.Combine(Dir, @"fonts\" + name + ".woff2"); // comes with the ZIP for other people
+            if (!File.Exists(path)) path = Path.Combine(Dir, @"..\claude-manager\fonts\" + name + ".woff2");
             if (!File.Exists(path)) path = Path.Combine(Dir, @"..\ho-kua-box\app\web\fonts\" + name + ".woff2");
             byte[] data = File.ReadAllBytes(path);
             Guid iid = new Guid("958DB99A-BE2A-4F09-AF7D-65189803D1D3"); // IDWriteFactory5

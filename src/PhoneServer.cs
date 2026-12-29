@@ -118,7 +118,8 @@ public static partial class PhoneServer
                 }
                 else if (url == "font/iansui.woff2" || url == "font/huninn.woff2" || url == "font/lxgw-wenkai-tc.woff2")
                 {
-                    string font = Path.Combine(data, "..\\app\\web\\fonts\\" + url.Substring(5));
+                    string font = Path.Combine(Path.GetDirectoryName(page), "fonts\\" + url.Substring(5)); // comes with the ZIP for other people
+                    if (!File.Exists(font)) font = Path.Combine(data, "..\\app\\web\\fonts\\" + url.Substring(5));
                     if (File.Exists(font)) SendFile(net, font, null);
                     else Head(net, "404 Not Found", "text/plain", 0, "");
                 }
