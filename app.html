@@ -44,6 +44,7 @@ header{position:sticky;top:0;z-index:1}
 #view .bar{background:#000c;position:fixed;top:0;left:0;right:0;z-index:3}
 #view.player{overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 #view video{width:100%;height:100%;object-fit:contain}
+#dim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
 #view.rot{inset:auto;top:0;left:0;width:100dvh;height:100dvw;transform-origin:0 0;transform:rotate(90deg) translateY(-100%)}
 #ctl{position:absolute;left:0;right:0;bottom:0;z-index:3;background:#000c;padding:0 6px env(safe-area-inset-bottom)}
 #seek{touch-action:none;-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:32px;margin:0 10px;background:none}
@@ -87,6 +88,7 @@ svg{width:22px;height:22px;fill:currentColor;vertical-align:middle}
   <div class="bar" id="top" hidden><button id="close">←</button><b id="name"></b><button id="gear">⚙</button></div>
   <div id="menu" hidden><button id="mode"></button></div>
   <div id="stage"></div>
+  <div id="dim"></div>
   <div id="mid" hidden><button id="prev"></button><button id="pp"></button><button id="next"></button></div>
   <div id="tip" hidden></div>
   <div id="wait" hidden><span></span><i></i></div>
@@ -177,6 +179,7 @@ function openView(name, gear, keep) {
 function closeView() {
   $('view').hidden = true;
   $('view').className = '';
+  $('dim').style.opacity = 0; // comics are not dimmed
   if (v) { v.pause(); v.removeAttribute('src'); v.load(); v = null; }
   // leave nothing behind on the lock screen
   if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
@@ -233,6 +236,12 @@ const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform 
 const probe = el('video'); probe.volume = 0.5;
 const canVol = !ios && probe.volume === 0.5;
 let vol = 1, audio, gain;
+// web pages cannot change the screen's brightness: a black layer over the video dims it instead
+let bright = 1;
+function setBright(x) {
+  bright = Math.max(0.1, Math.min(1, x));
+  $('dim').style.opacity = 1 - bright;
+}
 // only once the volume is turned down: untouched sound keeps playing more reliably on the lock screen
 function route(m) {
   if (canVol || m.routed) return;
@@ -326,6 +335,7 @@ function play(list, i, full, keep) {
   if (v && !old) { v.pause(); v.removeAttribute('src'); v.load(); }
   openView(f.n, false, keep);
   $('view').className = rot ? 'player rot' : 'player';
+  setBright(bright);
   const m = v = old || el(tag, { autoplay: true });
   m.setAttribute('playsinline', '');
   m.style.transform = '';
@@ -424,14 +434,14 @@ addEventListener('resize', () => { if (innerWidth > innerHeight) $('view').class
 $('ctl').onpointerdown = $('mid').onpointerdown = () => clearTimeout(timer);
 $('ctl').onpointerup = $('mid').onpointerup = () => { hold = false; bars(true); };
 
-// one finger: tap for bars, drag sideways to seek, up/down for volume (pan when zoomed); two fingers: zoom
+// one finger: tap for bars, drag sideways to seek, up/down for brightness (left half) or volume (right half), pan when zoomed; two fingers: zoom
 const fingers = new Map();
 let drag = null;
 const local = e => $('view').classList.contains('rot') ? [e.clientY, innerWidth - e.clientX] : [e.clientX, e.clientY];
 function begin(moved) {
   const p = [...fingers.values()], w = $('stage').clientWidth, h = $('stage').clientHeight;
   const x = p.reduce((s, q) => s + q[0], 0) / p.length, y = p.reduce((s, q) => s + q[1], 0) / p.length;
-  drag = { x, y, w, h, zoom, tx, ty, time: v.currentTime, vol: v.muted ? 0 : vol, moved, d: p[1] ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 };
+  drag = { x, y, w, h, zoom, tx, ty, time: v.currentTime, vol: v.muted ? 0 : vol, bright, moved, d: p[1] ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 };
 }
 $('stage').onpointerdown = e => { if (!v) return; fingers.set(e.pointerId, local(e)); begin(fingers.size > 1); };
 $('stage').onpointermove = e => {
@@ -449,8 +459,14 @@ $('stage').onpointermove = e => {
     if (!g.moved) return;
     g.axis ||= Math.abs(x - g.x) > Math.abs(y - g.y) ? 'x' : 'y';
     if (g.axis === 'y') {
-      setVolume(g.vol - (y - g.y) / (g.h * 0.6));
-      tip('音量 ' + Math.round(vol * 100) + '%', true);
+      const change = (g.y - y) / (g.h * 0.6);
+      if (g.x < g.w / 2) { // the side where the finger started
+        setBright(g.bright + change);
+        tip('亮度 ' + Math.round(bright * 100) + '%', true);
+      } else {
+        setVolume(g.vol + change);
+        tip('音量 ' + Math.round(vol * 100) + '%', true);
+      }
     } else if (v.duration) {
       scrubStart();
       seek(g.time + (x - g.x) / g.w * v.duration);
