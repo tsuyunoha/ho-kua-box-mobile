@@ -1,7 +1,5 @@
 # View-only LAN server for phones. ASCII only (PowerShell 5.1 reads BOM-less files as ANSI).
 $settings = Join-Path $PSScriptRoot '..\ho-kua-box\UserData\settings.json'
-$root = (Get-Content -Raw -Encoding UTF8 $settings | ConvertFrom-Json).lastRoot
-if (-not $root -or -not (Test-Path -LiteralPath $root)) { Write-Host "Folder not found: $root"; exit 1 }
 # password is created once, so the home screen icon keeps working
 $keyFile = Join-Path $PSScriptRoot 'key.txt'
 if (-not (Test-Path $keyFile)) { [guid]::NewGuid().ToString('N').Substring(0, 8) | Set-Content $keyFile }
@@ -22,30 +20,63 @@ public static class PhoneServer
 {
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int StrCmpLogicalW(string a, string b);
-    static string root, key, page;
+    static string key, page;
     public static string data; // desktop UserData, read only
+    // shared folders: name shown on the phone, full path. Replaced as a whole on reload
+    static volatile List<KeyValuePair<string, string>> shared = new List<KeyValuePair<string, string>>();
 
-    // follow the folder currently open in the desktop app, so a hidden server needs no restart
+    // re-read folders.txt (written by the desktop window), so changes need no restart
     static void Reload()
     {
         try
         {
-            string json = File.ReadAllText(Path.Combine(data, "settings.json"), Encoding.UTF8);
-            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(json, "\"lastRoot\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
-            if (!m.Success) return;
-            string folder = System.Text.RegularExpressions.Regex.Unescape(m.Groups[1].Value);
-            if (Directory.Exists(folder)) root = Path.GetFullPath(folder).TrimEnd('\\');
+            string list = Path.Combine(Path.GetDirectoryName(page), "folders.txt");
+            List<string> folders = new List<string>();
+            if (File.Exists(list)) folders.AddRange(File.ReadAllLines(list, Encoding.UTF8));
+            else
+            {
+                string json = File.ReadAllText(Path.Combine(data, "settings.json"), Encoding.UTF8);
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(json, "\"lastRoot\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+                if (m.Success) folders.Add(System.Text.RegularExpressions.Regex.Unescape(m.Groups[1].Value));
+            }
+            List<KeyValuePair<string, string>> next = new List<KeyValuePair<string, string>>();
+            Dictionary<string, bool> used = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (string line in folders)
+            {
+                if (line.Trim() == "" || !Directory.Exists(line.Trim())) continue;
+                string full = Path.GetFullPath(line.Trim()).TrimEnd('\\');
+                string leaf = full.EndsWith(":") ? full.TrimEnd(':') : Path.GetFileName(full), name = leaf;
+                for (int i = 2; used.ContainsKey(name); i++) name = leaf + " (" + i + ")";
+                used[name] = true;
+                next.Add(new KeyValuePair<string, string>(name, full));
+            }
+            shared = next;
         }
-        catch (Exception) { /* being saved right now: keep the old folder */ }
+        catch (Exception) { /* being saved right now: keep the old list */ }
     }
 
-    public static void Run(string folder, string password, string html, int port)
+    static string Root(string name)
     {
-        root = Path.GetFullPath(folder).TrimEnd('\\'); key = password; page = html;
+        foreach (KeyValuePair<string, string> f in shared)
+            if (f.Key.Equals(name, StringComparison.OrdinalIgnoreCase)) return f.Value;
+        return null;
+    }
+
+    static string Names()
+    {
+        List<string> names = new List<string>();
+        foreach (KeyValuePair<string, string> f in shared) names.Add(Js(f.Key));
+        return "[" + string.Join(",", names.ToArray()) + "]";
+    }
+
+    public static void Run(string password, string html, int port)
+    {
+        key = password; page = html;
+        Reload();
         TcpListener listener = new TcpListener(IPAddress.IPv6Any, port);
         listener.Server.DualMode = true; // .local names often resolve to IPv6 first
         listener.Start();
-        Console.WriteLine("Folder: " + root);
+        Console.WriteLine("Folders: " + Names());
         Console.WriteLine("Open on your phone (same Wi-Fi):");
         foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces())
         {
@@ -86,12 +117,17 @@ public static class PhoneServer
                 if (parts.Length != 3 || parts[0] != "GET" || !parts[1].StartsWith("/" + key + "/"))
                 { Head(net, "403 Forbidden", "text/plain", 0, ""); return; }
                 string url = parts[1].Substring(key.Length + 2);
+                Reload(); // every request, so a removed folder is cut off at once
                 if (url == "") Send(net, "text/html; charset=utf-8", File.ReadAllBytes(page));
+                else if (url == "ho-kua-box.png") SendFile(net, Path.Combine(Path.GetDirectoryName(page), url), null); // home screen icon
+                else if (url == "roots")
+                    Send(net, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Names()));
                 else if (url.StartsWith("list?p="))
                 {
-                    Reload();
                     string dir = Safe(url.Substring(7));
-                    if (dir != null && Directory.Exists(dir)) Send(net, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(List(dir)));
+                    if (url == "list?p=") // top level: the shared folders
+                        Send(net, "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"root\":" + Js("\u597d\u770b\u6ac3") + ",\"dirs\":" + Names() + ",\"files\":[]}"));
+                    else if (dir != null && Directory.Exists(dir)) Send(net, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(List(dir)));
                     else Head(net, "404 Not Found", "text/plain", 0, "");
                 }
                 else if (url == "font/iansui.woff2" || url == "font/huninn.woff2" || url == "font/lxgw-wenkai-tc.woff2")
@@ -122,12 +158,16 @@ public static class PhoneServer
         catch (Exception) { /* players drop connections when seeking */ }
     }
 
-    // never leave the library folder
+    // never leave the shared folders; the first part of the path is the folder name
     static string Safe(string encoded)
     {
         string rel = Uri.UnescapeDataString(encoded).Replace('/', '\\').Trim('\\');
-        string full = Path.GetFullPath(Path.Combine(root, rel)).TrimEnd('\\');
-        return full.Equals(root, StringComparison.OrdinalIgnoreCase) || full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) ? full : null;
+        int cut = rel.IndexOf('\\');
+        string root = Root(cut < 0 ? rel : rel.Substring(0, cut));
+        if (root == null) return null;
+        string full = Path.GetFullPath(root + "\\" + (cut < 0 ? "" : rel.Substring(cut + 1))).TrimEnd('\\');
+        if (!full.Equals(root, StringComparison.OrdinalIgnoreCase) && !full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) return null;
+        return full.EndsWith(":") ? full + "\\" : full;
     }
 
     static string[] Sorted(string[] items) { Array.Sort(items, StrCmpLogicalW); return items; }
@@ -186,8 +226,12 @@ public static class PhoneServer
         string name = Hash(info.Length + "|" + info.LastWriteTimeUtc.Ticks) + ".jpg";
         string custom = Path.Combine(data, "covers", name);
         if (File.Exists(custom)) return custom;
-        string auto = Path.Combine(data, "cache", "thumbs", Hash(root.ToLowerInvariant()), name);
-        return File.Exists(auto) ? auto : null;
+        // the desktop app keeps one thumbs folder per library
+        string thumbs = Path.Combine(data, "cache", "thumbs");
+        if (Directory.Exists(thumbs))
+            foreach (string d in Directory.GetDirectories(thumbs))
+                if (File.Exists(Path.Combine(d, name))) return Path.Combine(d, name);
+        return null;
     }
 
     static string List(string dir)
@@ -202,7 +246,7 @@ public static class PhoneServer
             string type = Type(f);
             if (type != null) files.Add("{\"n\":" + Js(Path.GetFileName(f)) + ",\"t\":\"" + type.Split('/')[0] + "\"}");
         }
-        return "{\"root\":" + Js(Path.GetFileName(root)) + ",\"dirs\":[" + string.Join(",", dirs.ToArray()) + "],\"files\":[" + string.Join(",", files.ToArray()) + "]}";
+        return "{\"root\":" + Js("\u597d\u770b\u6ac3") + ",\"dirs\":[" + string.Join(",", dirs.ToArray()) + "],\"files\":[" + string.Join(",", files.ToArray()) + "]}";
     }
 
     static string Js(string s) { return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
@@ -278,4 +322,4 @@ public static class PhoneServer
 '@
 
 [PhoneServer]::data = Join-Path $PSScriptRoot '..\ho-kua-box\UserData'
-[PhoneServer]::Run($root, $key, (Join-Path $PSScriptRoot 'app.html'), 8765)
+[PhoneServer]::Run($key, (Join-Path $PSScriptRoot 'app.html'), 8765)

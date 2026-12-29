@@ -6,6 +6,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#232624">
+<link rel="apple-touch-icon" href="ho-kua-box.png">
+<link rel="icon" href="ho-kua-box.png">
 <title>好看櫃</title>
 <style>
 @font-face{font-family:iansui;src:url(font/iansui.woff2);font-display:swap}
@@ -15,8 +17,11 @@
 [data-theme=sea]{color-scheme:dark;--bg:#161d27;--raise:#2a3546;--line:#344154;--text:#d9e1ea;--accent:#86b7dc}
 [data-theme=paper]{color-scheme:light;--bg:#f3ede2;--raise:#e6dccb;--line:#d8ccb8;--text:#40382e;--accent:#a3622a}
 [data-theme=celadon]{color-scheme:light;--bg:#ebf0ed;--raise:#d9e3dd;--line:#c6d3cb;--text:#2f3b35;--accent:#3f7a60}
-html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--text);font:var(--size,16px) var(--font,iansui),sans-serif;overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}
+html{background:var(--bg);overscroll-behavior-y:contain}
+#pull{position:fixed;left:50%;top:calc(env(safe-area-inset-top) - 46px);z-index:1;width:44px;height:44px;border-radius:50%;background:var(--raise);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:26px;pointer-events:none}
+#pull.ready{color:var(--accent);border-color:var(--accent)}
+#news{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 16px);z-index:1;transform:translateX(-50%);background:var(--raise);border:2px solid var(--accent);border-radius:10px;padding:10px 14px;white-space:nowrap;box-shadow:0 8px 28px #000a}
+body{margin:0;overscroll-behavior-y:contain;background:var(--bg);color:var(--text);font:var(--size,16px) var(--font,iansui),sans-serif;overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}
 button,input{font-family:inherit}
 #shade{position:fixed;inset:0;z-index:1;background:#0007;touch-action:none}
 #settings{position:fixed;right:8px;top:calc(env(safe-area-inset-top) + 56px);z-index:1;background:var(--raise);border:2px solid var(--accent);box-shadow:0 8px 28px #000a;border-radius:10px;padding:10px;width:270px;box-sizing:border-box;max-height:75vh;overflow:auto}
@@ -73,8 +78,10 @@ svg{width:22px;height:22px;fill:currentColor;vertical-align:middle}
 </style>
 <header class="bar"><button id="up">←</button><b id="title"></b><button id="setting">⚙</button></header>
 <div id="shade" hidden></div>
-<div id="settings" hidden>主題<div id="themes"></div>字型<div id="fonts"></div>字體大小<input id="size" type="range" min="13" max="24"></div>
+<div id="settings" hidden>主題<div id="themes"></div>字型<div id="fonts"></div>字體大小<input id="size" type="range" min="13" max="24"><p>如果要用行動網路連回電腦：手機和電腦都安裝 Tailscale、登入同一個帳號，手機保持開啟，再用電腦視窗上的「手機安裝網址」重新安裝。</p><a href="https://tailscale.com/download" target="_blank" rel="noopener" style="color:var(--accent)">下載 Tailscale</a></div>
 <div id="grid"></div>
+<div id="pull" hidden>⟳</div>
+<div id="news" hidden>有新的資料夾，往下拉重新整理</div>
 <div id="files"></div>
 <div id="view" hidden>
   <div class="bar" id="top" hidden><button id="close">←</button><b id="name"></b><button id="gear">⚙</button></div>
@@ -139,6 +146,7 @@ async function show() {
     $('grid').append(box);
   };
   for (const n of data.dirs) card(n, full(n), '', () => go(full(n)));
+  if (!path && !data.dirs.length) $('files').append(el('p', { textContent: '電腦還沒有加入要開放的資料夾' }));
   const videos = data.files.filter(f => f.t === 'video'), sounds = data.files.filter(f => f.t === 'audio');
   const images = data.files.filter(f => f.t === 'image');
   videos.forEach((f, i) => card(f.n, full(f.n), 'video', () => play(videos, i, full)));
@@ -559,5 +567,44 @@ addEventListener('touchend', e => {
 });
 onhashchange = show;
 show();
+
+// pull down at the top of a list page and let go: reload the whole app
+let from = null, pull = 0;
+addEventListener('touchstart', e => {
+  const free = e.touches.length === 1 && scrollY <= 0 && $('view').hidden && $('settings').hidden && (window.visualViewport?.scale || 1) <= 1.05;
+  from = free ? e.touches[0] : null;
+  pull = 0;
+}, { passive: true });
+addEventListener('touchmove', e => {
+  if (!from) return;
+  if (e.touches.length !== 1 || scrollY > 0) from = null;
+  const dx = from ? e.touches[0].clientX - from.clientX : 0, dy = from ? e.touches[0].clientY - from.clientY : 0;
+  pull = dy > 2 * Math.abs(dx) ? dy : 0;
+  $('pull').hidden = pull < 20;
+  $('pull').style.transform = `translate(-50%,${Math.min(pull / 2, 80)}px) rotate(${pull * 2}deg)`;
+  $('pull').classList.toggle('ready', pull > 110);
+}, { passive: true });
+for (const type of ['touchend', 'touchcancel']) addEventListener(type, () => {
+  const go = type === 'touchend' && pull > 110;
+  from = null; pull = 0;
+  if (go) return location.reload();
+  $('pull').hidden = true;
+});
+
+// a folder newly shared on the computer: tell the user to pull down
+let known;
+async function check() {
+  if (document.hidden) return;
+  try {
+    const res = await fetch('roots', { cache: 'no-store' });
+    if (!res.ok) return;
+    const names = await res.json();
+    known ||= names;
+    $('news').hidden = names.every(n => known.includes(n));
+  } catch {}
+}
+check();
+setInterval(check, 10000);
+document.addEventListener('visibilitychange', check);
 </script>
 </html>
