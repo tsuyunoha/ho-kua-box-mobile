@@ -98,7 +98,7 @@ VPN On Demand 的設法：Tailscale App → 右上角頭像 → VPN On Demand，
 
 | 要改什麼 | 檔案 |
 |---|---|
-| 做給別人的 ZIP（輸出到 `dist`，內附字型，不含 key.txt、folders.txt、gui.ini） | pack.bat（只能用英數字元） |
+| 做給別人的 ZIP（輸出到 `Release`，內附字型，不含 key.txt、folders.txt、gui.ini） | package.bat（只能用英數字元） |
 | 手動編譯（還沒有 exe 時用） | build.bat（只能用英數字元） |
 | 圖示（exe、右下角、iPhone 主畫面） | ho-kua-box.ico、ho-kua-box.png |
 | 字型、影片封面的來源 | 有 `fonts` 資料夾就先用（只有 ZIP 裡有），否則借用 `../ho-kua-box` 的字型和 `UserData`；視窗字型先找 `../claude-manager/fonts` |

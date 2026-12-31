@@ -3,4 +3,5 @@ folders.txt
 gui.ini
 *.exe
 dist/
+Release/
 fonts/
